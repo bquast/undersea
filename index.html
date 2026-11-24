@@ -4,11 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Coral Cove</title>
+<link rel="icon" href="data:,">
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #0e5a75; font-family: -apple-system, system-ui, sans-serif; }
   canvas { display: block; }
   #ui {
-    position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    position: fixed; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center;
     gap: 18px; color: #fff; text-align: center; background: radial-gradient(circle at 50% 40%, rgba(14,90,117,0.15), rgba(2,25,40,0.65));
   }
   #ui h1 { margin: 0; font-size: 64px; letter-spacing: 2px; text-shadow: 0 4px 24px rgba(0,0,0,0.4); }
@@ -30,16 +31,18 @@
 <body>
 <div id="ui">
   <h1>Coral Cove</h1>
-  <p>Walk on the sea floor. Find the treasure chests, the pearls and the starfish. Blow bubbles and pop them.</p>
+  <p>Walk on the sea floor with the mermaid. Find the treasure chests, the pearls and the starfish. Blow bubbles and pop them.</p>
   <div class="row">
     <button id="vr" disabled>Enter VR</button>
     <button id="screen" class="alt">Play on screen</button>
   </div>
   <div id="help">
     VR: left stick walk · right stick turn · trigger blows bubbles · grip or B/Y makes sparkles · A/X hops<br>
-    Screen: WASD walk · arrows turn · drag to look · hold mouse for bubbles · space hops · Esc menu
+    Screen: WASD walk · arrows turn · drag to look · hold mouse for bubbles · space hops · Esc menu<br>
+    Copilot: on the Mac push BE COPILOT and scan the QR code with the Quest · keys 1–9 do the options · C changes the view
   </div>
 </div>
+<script src="./copilot.js"></script>
 <script type="module" src="./main.js"></script>
 </body>
 </html>

@@ -316,9 +316,9 @@ function buildRocks() {
     while (n < 55) {
         const x = rr(-46, 46), z = rr(-46, 46);
         if (!free(x, z, 1) || inPath(x, z)) continue;
-        const s = rr(0.35, 1.9);
-        items.push({ p: [x, height(x, z) - s * 0.15, z], r: [0, rr(0, 6), 0], s: [s * rr(0.8, 1.4), s * rr(0.5, 1.0), s * rr(0.8, 1.3)], c: pick(cols) });
-        if (s > 0.9) colliders.push({ x, z, r: s * 1.0 });
+        const s = rr(0.35, 1.9), sy = s * rr(0.5, 1.0), y = height(x, z) - s * 0.15;
+        items.push({ p: [x, y, z], r: [0, rr(0, 6), 0], s: [s * rr(0.8, 1.4), sy, s * rr(0.8, 1.3)], c: pick(cols) });
+        if (s > 0.9) colliders.push({ x, z, r: s * 1.0, top: y + sy * 1.05, land: true });
         n++;
     }
     instanced(rockGeo(), mat({}, { caust: 0.8 }), items);
@@ -531,7 +531,7 @@ function buildPalace() {
             const wx = x + Math.sin(out) * r * 1.02, wz = z + Math.cos(out) * r * 1.02;
             parts.push([xf(new THREE.CapsuleGeometry(0.22, 0.4, 3, 8), [wx, wy, wz], [0, out, 0], [1, 1, 0.3]), 0x3a3060]);
         }
-        colliders.push({ x: PALACE.x + x, z: PALACE.z + z, r: r * 1.12 + 0.2 });
+        colliders.push({ x: PALACE.x + x, z: PALACE.z + z, r: r * 1.12 + 0.2, top: TOP + h * 1.6, land: false });
     };
     const ring = [];
     const cols = [pink, lav, aqua, pink, lav, aqua, pink];
@@ -557,14 +557,14 @@ function buildPalace() {
         }
         for (let k = 0; k <= 8; k++) {
             const t = k / 8;
-            colliders.push({ x: PALACE.x + a.x + (b.x - a.x) * t, z: PALACE.z + a.z + (b.z - a.z) * t, r: 0.5 });
+            colliders.push({ x: PALACE.x + a.x + (b.x - a.x) * t, z: PALACE.z + a.z + (b.z - a.z) * t, r: 0.5, top: TOP + 3.3, land: true });
         }
     }
     parts.push([xf(new THREE.TorusGeometry(2.5, 0.35, 10, 28, Math.PI), [0, TOP + 2.6, 6.8]), aqua]);
     parts.push([xf(new THREE.TorusGeometry(2.5, 0.12, 6, 28, Math.PI), [0, TOP + 2.6, 7.15]), gold]);
     for (const sx of [-2.5, 2.5]) {
         parts.push([xf(new THREE.CylinderGeometry(0.35, 0.4, 2.6, 12), [sx, TOP + 1.3, 6.8]), pearl]);
-        colliders.push({ x: PALACE.x + sx, z: PALACE.z + 6.8, r: 0.5 });
+        colliders.push({ x: PALACE.x + sx, z: PALACE.z + 6.8, r: 0.5, top: TOP + 5.3, land: false });
     }
     const m = new THREE.Mesh(merge(parts), mat({ vertexColors: true }, { caust: 0.35 }));
     m.position.set(PALACE.x, 0, PALACE.z);
@@ -596,7 +596,7 @@ function buildShip() {
     scene.add(m);
     for (let z = -6; z <= 6; z += 1.5) {
         const w = V(0, 0, z).applyMatrix4(m.matrixWorld);
-        colliders.push({ x: w.x, z: w.z, r: 2.2 * Math.sqrt(Math.max(0.15, 1 - (z / 7) ** 2)) });
+        colliders.push({ x: w.x, z: w.z, r: 2.2 * Math.sqrt(Math.max(0.15, 1 - (z / 7) ** 2)), top: w.y + 1.4, land: false });
     }
 }
 
@@ -830,13 +830,14 @@ function buildChest(x, z, yaw) {
     g.add(glow);
     scene.add(g);
     g.updateMatrixWorld();
-    colliders.push({ x, z, r: 0.6 });
+    colliders.push({ x, z, r: 0.6, top: g.position.y + 0.85, land: true });
     const top = V(0, 0.6, 0).applyMatrix4(g.matrixWorld);
     const st = { open: 0, target: 0, fired: false, wait: 0 };
     animators.push((dt, t, feet) => {
         const d = Math.hypot(feet.x - x, feet.z - z);
-        if (d < 3.0 && !st.fired) { st.target = 1; st.fired = true; st.wait = 0.45; }
-        if (d > 5.5) { st.target = 0; st.fired = false; }
+        const up = feet.y - g.position.y;
+        if (d < 3.0 && up < 2.5 && !st.fired) { st.target = 1; st.fired = true; st.wait = 0.45; }
+        if (d > 5.5 || up > 4) { st.target = 0; st.fired = false; }
         st.open += (st.target - st.open) * Math.min(1, dt * 3);
         lid.rotation.x = -st.open * 1.9;
         glow.material.opacity = st.open * (0.22 + 0.06 * Math.sin(t * 5));
@@ -889,7 +890,7 @@ function buildClam(x, z, s, yaw) {
     g.add(halo);
     scene.add(g);
     g.updateMatrixWorld();
-    colliders.push({ x, z, r: 0.95 * s });
+    colliders.push({ x, z, r: 0.95 * s, top: g.position.y + 0.9 * s, land: false });
     const wp = pearl.getWorldPosition(V());
     const st = { wide: 0 };
     touchables.push({
@@ -1168,7 +1169,7 @@ function buildVents() {
     const g = new THREE.ConeGeometry(0.55, 0.7, 9, 1);
     g.translate(0, 0.25, 0);
     instanced(g, mat({ color: 0x6b6470 }, { caust: 0.6 }), spots.map(([x, z]) => ({ p: [x, height(x, z), z], s: 1 })));
-    for (const [x, z] of spots) colliders.push({ x, z, r: 0.5 });
+    for (const [x, z] of spots) colliders.push({ x, z, r: 0.5, top: height(x, z) + 0.6, land: true });
     const st = spots.map(() => ({ t: 0, burst: rr(0, 6) }));
     animators.push((dt, t) => {
         spots.forEach(([x, z], i) => {
@@ -1183,6 +1184,231 @@ function buildVents() {
             }
         });
     });
+}
+
+// ---------- the mermaid ----------
+// She is made of simple shapes. Upright she looks at you; when she swims, the body tips forward.
+const MER = { pos: V(-3, 3.2, 4), vel: V(), yaw: 0, pitch: 1.3, k: 1, wave: 0, spin: 0, state: 'swim', wp: 0, timer: 0, hello: 0, leave: 0, twirl: 0, blowT: 5, waveT: 8 };
+const MER_WPS = [[0, 3.5, 2], [-20, 3.5, 6], [-6, 4, -20], [PALACE.x, 6, PALACE.z + 13], [14, 3.5, -12], [SHIP.x - 7, 4, SHIP.z - 3], [8, 3, 8]];
+let merParts = null;
+
+function starGeo(ro, ri, depth) {
+    const sh = new THREE.Shape();
+    for (let i = 0; i < 10; i++) {
+        const a = i / 10 * Math.PI * 2 + Math.PI / 2, r = i % 2 ? ri : ro;
+        if (i) sh.lineTo(Math.cos(a) * r, Math.sin(a) * r); else sh.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    sh.closePath();
+    return new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: false });
+}
+
+function buildMermaid() {
+    const L = (c, e = 0x000000) => new THREE.MeshLambertMaterial({ color: c, emissive: e });
+    const mesh = (g, m, p = [0, 0, 0], r = [0, 0, 0], s = [1, 1, 1]) => {
+        const o = new THREE.Mesh(g, m);
+        o.position.set(...p);
+        o.rotation.set(...r);
+        o.scale.set(...s);
+        return o;
+    };
+    const skin = L(0xb57a52, 0x1a0e08), hair = L(0x2d2a78, 0x0a0820), top = L(0xffc94a, 0x221800), pearl = L(0xfff4fa, 0x332a33);
+    const root = new THREE.Group(), body = new THREE.Group();
+    root.add(body);
+    // body
+    body.add(mesh(new THREE.CapsuleGeometry(0.085, 0.16, 6, 14), skin, [0, 0.06, 0]));
+    body.add(mesh(new THREE.CylinderGeometry(0.094, 0.09, 0.1, 18), top, [0, 0.11, 0], [0, 0, 0], [1, 1, 0.97]));
+    for (const sx of [-1, 1]) body.add(mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.07, 6), top, [sx * 0.05, 0.18, 0], [0, 0, sx * 0.25]));
+    body.add(mesh(new THREE.TorusGeometry(0.088, 0.013, 6, 22), pearl, [0, -0.04, 0], [Math.PI / 2, 0, 0]));
+    body.add(mesh(new THREE.CylinderGeometry(0.035, 0.04, 0.07, 10), skin, [0, 0.21, 0]));
+    // head and face
+    const head = new THREE.Group();
+    head.position.y = 0.34;
+    body.add(head);
+    head.add(mesh(new THREE.SphereGeometry(0.125, 22, 16), skin));
+    const eyeW = new THREE.MeshBasicMaterial({ color: 0xffffff }), eyeB = new THREE.MeshBasicMaterial({ color: 0x2a1a10 });
+    const cheek = L(0xff8f9c, 0x220808);
+    for (const sx of [-1, 1]) {
+        head.add(mesh(new THREE.SphereGeometry(0.026, 12, 8), eyeW, [sx * 0.045, 0.005, 0.108], [0, 0, 0], [1, 1.15, 0.6]));
+        head.add(mesh(new THREE.SphereGeometry(0.018, 10, 8), eyeB, [sx * 0.046, 0.002, 0.121], [0, 0, 0], [1, 1.2, 0.6]));
+        head.add(mesh(new THREE.SphereGeometry(0.006, 6, 4), eyeW, [sx * 0.04, 0.012, 0.132]));
+        head.add(mesh(new THREE.SphereGeometry(0.02, 10, 6), cheek, [sx * 0.075, -0.04, 0.095], [0, sx * 0.6, 0], [1, 0.7, 0.3]));
+    }
+    head.add(mesh(new THREE.TorusGeometry(0.024, 0.005, 6, 14, Math.PI), L(0x8a2f3e), [0, -0.048, 0.117], [0, 0, Math.PI]));
+    // hair: a cap tipped back over the forehead, volume at the back, long strands
+    head.add(mesh(new THREE.SphereGeometry(0.138, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.56), hair, [0, 0.012, -0.012], [-0.42, 0, 0], [1.04, 1, 1.06]));
+    head.add(mesh(new THREE.SphereGeometry(0.13, 18, 12), hair, [0, -0.045, -0.055], [0, 0, 0], [1.08, 1.05, 0.85]));
+    const strands = [];
+    for (let k = 0; k < 5; k++) {
+        const piv = new THREE.Group();
+        piv.position.set((k - 2) * 0.045, -0.06, -0.09 + Math.abs(k - 2) * 0.015);
+        piv.rotation.z = (k - 2) * 0.12;
+        const len = 0.44 - Math.abs(k - 2) * 0.05;
+        const g = new THREE.ConeGeometry(0.05, len, 8);
+        g.rotateX(Math.PI);
+        g.translate(0, -len / 2, 0);
+        piv.add(new THREE.Mesh(g, hair));
+        head.add(piv);
+        strands.push(piv);
+    }
+    head.add(mesh(starGeo(0.036, 0.015, 0.012), L(0xff7a3d, 0x2a1000), [0.105, 0.07, 0.035], [0, Math.PI / 2 + 0.4, 0]));
+    // arms: shoulder, elbow, hand
+    const arms = [];
+    for (const sx of [-1, 1]) {
+        const sh = new THREE.Group();
+        sh.position.set(sx * 0.105, 0.18, 0);
+        body.add(sh);
+        sh.add(mesh(new THREE.CapsuleGeometry(0.026, 0.1, 4, 10), skin, [0, -0.07, 0]));
+        const el = new THREE.Group();
+        el.position.y = -0.15;
+        sh.add(el);
+        el.add(mesh(new THREE.CapsuleGeometry(0.023, 0.09, 4, 10), skin, [0, -0.06, 0]));
+        el.add(mesh(new THREE.SphereGeometry(0.03, 10, 8), skin, [0, -0.13, 0], [0, 0, 0], [0.8, 1.1, 0.5]));
+        arms.push({ sh, el, sx });
+    }
+    // tail: a chain of segments, coral pink to orange, then the fin
+    const tail = [];
+    let parent = body;
+    const c1 = new THREE.Color(0xff6f9f), c2 = new THREE.Color(0xff9b4a);
+    for (let i = 0; i < 8; i++) {
+        const seg = new THREE.Group();
+        seg.position.y = i === 0 ? -0.07 : -0.1;
+        parent.add(seg);
+        const t = i / 7, r = 0.088 * (1 - 0.6 * t * t * 0.6 - 0.25 * t);
+        const m = new THREE.MeshLambertMaterial({ color: c1.clone().lerp(c2, t), emissive: 0x1a0808 });
+        seg.add(mesh(new THREE.SphereGeometry(1, 16, 12), m, [0, -0.05, 0], [0, 0, 0], [r, 0.105, r * 0.85]));
+        tail.push(seg);
+        parent = seg;
+    }
+    const finMat = new THREE.MeshLambertMaterial({ color: 0xffd27a, emissive: 0x332000, side: THREE.DoubleSide, transparent: true, opacity: 0.9 });
+    const lobe = s => {
+        const sh = new THREE.Shape();
+        sh.moveTo(0, 0);
+        sh.bezierCurveTo(s * 0.08, -0.02, s * 0.2, -0.08, s * 0.25, -0.23);
+        sh.bezierCurveTo(s * 0.15, -0.17, s * 0.06, -0.15, 0, -0.07);
+        return new THREE.ShapeGeometry(sh, 10);
+    };
+    const fin = new THREE.Group();
+    fin.position.y = -0.1;
+    parent.add(fin);
+    fin.add(new THREE.Mesh(lobe(1), finMat), new THREE.Mesh(lobe(-1), finMat));
+    root.scale.setScalar(0.95);
+    scene.add(root);
+    merParts = { root, body, head, strands, arms, tail, fin, finW: V(), mouth: V() };
+    touchables.push({
+        p: MER.pos, r: 0.42, cd: 0,
+        act() {
+            if (!isCop()) { MER.twirl = 1.3; MER.hello = 1.5; }
+            sparkle(MER.pos, 0xff9ed8, 40, 1.4, 0.03);
+            giggle();
+        },
+    });
+}
+
+const giggle = () => [0, 2, 4, 7, 5, 7].forEach((k, i) => tone(PENTA[k] * 1.5, 0.18, 0.09, 'triangle', i * 0.07));
+const helloSnd = () => [2, 4, 7].forEach((k, i) => { tone(PENTA[k], 0.9, 0.11, 'sine', i * 0.16); tone(PENTA[k] * 2, 0.5, 0.03, 'triangle', i * 0.16); });
+
+const angLerp = (a, b, k) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return a + d * k; };
+const mt = V(), mv = V();
+
+// pilot only: where she goes
+function mermaidBrain(dt, t, head, fwdFlat) {
+    const M = MER;
+    const follow = opt.mer === 0;
+    M.leave = Math.max(0, M.leave - dt);
+    if (M.state === 'swim' && M.leave <= 0 && (follow || M.pos.distanceTo(head) < 5)) M.state = 'come';
+    let speed;
+    if (M.state === 'swim') {
+        const w = MER_WPS[M.wp];
+        mt.set(w[0], w[1], w[2]);
+        speed = 1.6;
+        if (M.pos.distanceTo(mt) < 2.5) M.wp = (M.wp + 1 + Math.floor(rnd() * 2)) % MER_WPS.length;
+    } else {
+        mt.copy(head).addScaledVector(fwdFlat, 1.6);
+        mt.y = Math.max(head.y - 0.15, height(mt.x, mt.z) + 1.1);
+        const d = M.pos.distanceTo(mt);
+        if (M.state === 'come') {
+            speed = 2.6;
+            if (d < 0.7) { M.state = 'hover'; M.timer = 16; M.hello = 2.5; M.waveT = 10; helloSnd(); }
+        } else {
+            speed = 2.6;
+            if (d > 4) M.state = 'come';
+            if (!follow) {
+                M.timer -= dt;
+                if (M.timer <= 0) { M.state = 'swim'; M.leave = 20; }
+            }
+        }
+    }
+    mv.subVectors(mt, M.pos);
+    const d = mv.length();
+    mv.multiplyScalar(d > 1e-3 ? Math.min(speed, d * 1.3) / d : 0);
+    M.vel.lerp(mv, Math.min(1, dt * 2));
+    M.pos.addScaledVector(M.vel, dt);
+    // do not swim through the head of the kid
+    const hx = M.pos.x - head.x, hz = M.pos.z - head.z, hd = Math.hypot(hx, hz);
+    if (hd < 0.9 && Math.abs(M.pos.y - head.y) < 0.9) {
+        const k = hd > 1e-3 ? 0.9 / hd : 0;
+        if (k) { M.pos.x = head.x + hx * k; M.pos.z = head.z + hz * k; } else M.pos.x += 0.9;
+    }
+    const v = M.vel.length(), hor = Math.hypot(M.vel.x, M.vel.z);
+    M.k += (clamp((v - 0.35) / 1.0, 0, 1) - M.k) * Math.min(1, dt * 2);
+    M.pos.y = Math.max(M.pos.y, height(M.pos.x, M.pos.z) + 0.6 + 0.5 * (1 - M.k));
+    if (M.state === 'hover') M.pos.y += Math.cos(t * 1.4) * 0.07 * dt;
+    const faceYaw = Math.atan2(head.x - M.pos.x, head.z - M.pos.z);
+    const moveYaw = hor > 0.05 ? Math.atan2(M.vel.x, M.vel.z) : faceYaw;
+    M.yaw = angLerp(M.yaw, M.k > 0.4 ? moveYaw : faceYaw, Math.min(1, dt * 3));
+    const elev = Math.atan2(M.vel.y, hor + 1e-3);
+    M.pitch += (M.k * clamp(Math.PI / 2 - elev, 0.3, 2.4) * 0.92 - M.pitch) * Math.min(1, dt * 2.5);
+    // wave hello now and then, blow a few bubbles at you
+    if (M.state === 'hover') {
+        M.waveT -= dt;
+        if (M.waveT <= 0) { M.waveT = rr(9, 14); M.hello = 2; }
+        M.blowT -= dt;
+        if (M.blowT <= 0 && merParts) {
+            M.blowT = rr(6, 10);
+            merParts.head.getWorldPosition(mt);
+            mv.subVectors(head, mt).normalize();
+            mt.addScaledVector(mv, 0.15);
+            mermaidBubbles(mt, mv);
+        }
+    }
+    M.hello = Math.max(0, M.hello - dt);
+    M.wave += ((M.hello > 0 ? 1 : 0) - M.wave) * Math.min(1, dt * 4);
+    if (M.twirl > 0) { M.twirl = Math.max(0, M.twirl - dt); M.spin = (1 - M.twirl / 1.3) * Math.PI * 2; } else M.spin = 0;
+}
+
+function mermaidBubbles(p, d) {
+    for (let k = 0; k < 10; k++) emitBubble(p.x, p.y, p.z, d.x * 0.7 + rr(-0.15, 0.15), d.y * 0.7 + rr(0, 0.2), d.z * 0.7 + rr(-0.15, 0.15), rr(0.025, 0.06), 12, true);
+    blub();
+    evPush(['b', r2(p.x), r2(p.y), r2(p.z), r4(d.x), r4(d.y), r4(d.z)]);
+}
+
+// pilot and copilot: put the parts in place
+function poseMermaid(dt, t) {
+    const P = merParts, M = MER;
+    if (!P) return;
+    P.root.position.copy(M.pos);
+    P.root.rotation.set(0, M.yaw + M.spin, 0);
+    P.body.rotation.x = M.pitch;
+    const f = 1.6 + 3.4 * M.k, amp = 0.6 + 0.8 * M.k;
+    P.tail.forEach((s, i) => { s.rotation.x = Math.sin(t * f - i * 0.55) * (0.06 + 0.06 * i / 7) * amp; });
+    P.fin.rotation.x = Math.sin(t * f - 4.6) * 0.35 * amp;
+    P.strands.forEach((s, i) => { s.rotation.x = 0.2 + 0.25 * M.k + Math.sin(t * 2.2 - i) * 0.12; });
+    for (const a of P.arms) {
+        const swimZ = a.sx * (0.12 + 0.05 * Math.sin(t * 2)), hovZ = a.sx * (0.55 + 0.18 * Math.sin(t * 1.6 + a.sx));
+        let z = swimZ * M.k + hovZ * (1 - M.k), ez = a.sx * -0.35 * (1 - M.k), ex = 0;
+        if (a.sx > 0 && M.wave > 0.01) {
+            z += (2.55 - z) * M.wave;
+            ez += (0.35 + Math.sin(t * 9) * 0.45 - ez) * M.wave;
+        }
+        if (a.sx < 0 && M.k < 0.5) ex = -0.3 * (1 - M.k);
+        a.sh.rotation.set(0, 0, z);
+        a.el.rotation.set(ex, 0, ez);
+    }
+    P.head.rotation.y = Math.sin(t * 0.7) * 0.15 * (1 - M.k);
+    if (M.k > 0.5 && rnd() < dt * 6) {
+        P.fin.getWorldPosition(P.finW);
+        sparkle(P.finW, rnd() < 0.5 ? 0xffb3e0 : 0xffe08a, 1, 0.3, 0.016);
+    }
 }
 
 // ---------- build world ----------
@@ -1216,25 +1442,55 @@ buildWhale();
 buildJellies();
 buildCrabs();
 buildVents();
+buildMermaid();
+
+// ---------- options and actions (the copilot panel shows them) ----------
+const OPT = [
+    { k: 'mer', label: 'MERMAID', vals: ['FOLLOWS YOU', 'SWIMS FREE'] },
+    { k: 'speed', label: 'WALK SPEED', vals: ['SLOW', 'NORMAL', 'FAST'] },
+    { k: 'sound', label: 'SOUND', vals: ['ON', 'OFF'] },
+];
+const opt = { mer: 0, speed: 1, sound: 0 };
+const SPEEDS = [1.0, 1.6, 2.4];
+const ACTIONS = ['CALL THE MERMAID', 'BUBBLE SHOWER', 'GO TO THE START', 'GO TO THE PALACE', 'GO TO THE SHIP', 'GO TO THE KELP FOREST'];
+const PLACES = [[START.x, START.z, 0, 0], [0, -25.5, 0, -36], [SHIP.x - 9, SHIP.z - 5, SHIP.x, SHIP.z], [KELP.x + 11, KELP.z - 1, KELP.x, KELP.z]];
+
+function loadOpt() {
+    try {
+        const s = JSON.parse(localStorage.getItem('undersea.opt') || '{}');
+        for (const o of OPT) if (Number.isInteger(s[o.k]) && s[o.k] >= 0 && s[o.k] < o.vals.length) opt[o.k] = s[o.k];
+    } catch (e) { /* no storage */ }
+}
+function saveOpt() {
+    try { localStorage.setItem('undersea.opt', JSON.stringify(opt)); } catch (e) { /* no storage */ }
+}
+function applyOpt() {
+    if (master) master.gain.value = opt.sound ? 0 : 0.8;
+}
+loadOpt();
 
 // ---------- player ----------
-const hands = [0, 1].map(i => {
-    const ctl = renderer.xr.getController(i);
-    rig.add(ctl);
-    const col = i ? 0x7af5ff : 0xff8fd1;
-    const wand = merge([
+function wandGeo(col) {
+    return merge([
         [xf(new THREE.CylinderGeometry(0.011, 0.014, 0.2, 8), [0, 0, -0.1], [Math.PI / 2, 0, 0]), col],
         [xf(new THREE.TorusGeometry(0.05, 0.008, 8, 24), [0, 0, -0.25]), 0xffd166],
     ]);
-    const w = new THREE.Mesh(wand, new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x332211 }));
+}
+const WAND_COLS = [0xff8fd1, 0x7af5ff];
+const wandMat = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x332211 });
+
+const hands = [0, 1].map(i => {
+    const ctl = renderer.xr.getController(i);
+    rig.add(ctl);
+    const w = new THREE.Mesh(wandGeo(WAND_COLS[i]), wandMat);
     ctl.add(w);
     const tip = new THREE.Object3D();
     tip.position.set(0, 0, -0.25);
     ctl.add(tip);
     ctl.visible = false;
-    const h = { ctl, wand: w, tip, src: null, wp: V(), dir: V(), blowT: 0, prev: {} };
+    const h = { ctl, wand: w, tip, src: null, wp: V(), dir: V(), blowT: 0, blowing: false, prev: {} };
     ctl.addEventListener('connected', e => { h.src = e.data; ctl.visible = true; w.visible = !e.data.hand; });
-    ctl.addEventListener('disconnected', () => { h.src = null; ctl.visible = false; });
+    ctl.addEventListener('disconnected', () => { h.src = null; ctl.visible = false; h.blowing = false; });
     return h;
 });
 
@@ -1244,15 +1500,25 @@ function buzz(src, a = 0.4, ms = 40) {
 }
 
 let playing = false, inXR = false;
-let yaw = 0, pitch = 0, hopY = 0, hopV = 0;
+let yaw = 0, pitch = 0, footY = height(START.x, START.z), vy = 0, grounded = true, swimHeld = false;
 const keys = {};
-let mouseDown = false, dragged = false, lastX = 0, lastY = 0;
+let mouseDown = false, lastX = 0, lastY = 0, deskBlowing = false;
 const camW = V(), fwd = V(), rightV = V(), feet = V(), deskHand = V(), deskDir = V();
 let blubT = 0;
 
 rig.position.set(START.x, height(START.x, START.z), START.z);
 
-function hop() { if (hopY <= 0.001) hopV = 1.9; }
+// swim stroke: works on the sand and in the water, so you can swim higher up
+function hop() { vy = Math.min(Math.max(vy, 0) + 1.7, 3.0); grounded = false; }
+
+// the floor under you: the sand, or the top of a rock, a chest or a palace wall when you are above it
+function groundAt(x, z, fy) {
+    let g = height(x, z);
+    for (const c of colliders) {
+        if (c.land && c.top > g && c.top <= fy + 0.3 && Math.hypot(x - c.x, z - c.z) < c.r) g = c.top;
+    }
+    return g;
+}
 
 function blow(pos, dir, dt, h) {
     h.blowT -= dt;
@@ -1263,16 +1529,74 @@ function blow(pos, dir, dt, h) {
     if (blubT <= 0) { blubT = 0.35; blub(); }
 }
 
-function magic(pos, src) {
-    const c = pick([0xff8fd1, 0x7af5ff, 0xffd166, 0xb38cff, 0x9dff8a]);
-    sparkle(pos, c, 40, 1.5, 0.03);
+const MAGIC_COLS = [0xff8fd1, 0x7af5ff, 0xffd166, 0xb38cff, 0x9dff8a];
+function magic(pos, src, ci = Math.floor(rnd() * MAGIC_COLS.length)) {
+    sparkle(pos, MAGIC_COLS[ci], 40, 1.5, 0.03);
     magicSnd();
     buzz(src, 0.5, 60);
+    evPush(['m', r2(pos.x), r2(pos.y), r2(pos.z), ci]);
 }
 
-function resolve(x, z) {
+function shower(x, z) {
+    for (let k = 0; k < 80; k++) {
+        const a = rr(0, 6.28), d = rr(0.4, 2.4), bx = x + Math.cos(a) * d, bz = z + Math.sin(a) * d;
+        emitBubble(bx, height(bx, bz) + rr(0, 0.4), bz, 0, rr(0.2, 0.9), 0, rr(0.03, 0.1), 25, true);
+    }
+    fanfare();
+    evPush(['s', r2(x), r2(z)]);
+}
+
+function callMermaid() { MER.state = 'come'; MER.leave = 0; }
+
+// ---------- fade and places ----------
+const fadeM = new THREE.Mesh(new THREE.SphereGeometry(0.4, 16, 10),
+    new THREE.MeshBasicMaterial({ color: 0x06202c, transparent: true, opacity: 0, side: THREE.BackSide, depthTest: false, depthWrite: false, fog: false }));
+fadeM.renderOrder = 999;
+fadeM.visible = false;
+camera.add(fadeM);
+const fade = { a: 0, dir: 0, cb: null };
+function fadeTo(cb) { fade.dir = 1; fade.cb = cb; }
+function fadeStep(dt) {
+    if (!fade.dir) return;
+    fade.a += fade.dir * dt * 3.5;
+    if (fade.a >= 1) { fade.a = 1; const cb = fade.cb; fade.cb = null; fade.dir = -1; if (cb) cb(); }
+    else if (fade.a <= 0) { fade.a = 0; fade.dir = 0; }
+    fadeM.material.opacity = fade.a;
+    fadeM.visible = fade.a > 0;
+}
+
+function placeNow(x, z, lx, lz) {
+    const want = Math.atan2(-(lx - x), -(lz - z));
+    if (inXR) {
+        camera.getWorldDirection(fwd);
+        rig.rotation.y += want - Math.atan2(-fwd.x, -fwd.z);
+        rig.updateMatrixWorld(true);
+        camera.getWorldPosition(camW);
+        rig.position.x += x - camW.x;
+        rig.position.z += z - camW.z;
+    } else {
+        yaw = want;
+        pitch = 0;
+        rig.position.x = x;
+        rig.position.z = z;
+    }
+    footY = height(x, z);
+    vy = 0;
+    grounded = true;
+    rig.position.y = footY;
+    if (MER.state !== 'swim') MER.state = 'come';
+}
+
+function goPlace(i) {
+    const p = PLACES[i];
+    if (!p) return;
+    if (playing) fadeTo(() => placeNow(...p)); else placeNow(...p);
+}
+
+function resolve(x, z, fy) {
     for (let it = 0; it < 2; it++) {
         for (const c of colliders) {
+            if (fy >= c.top - 0.3) continue;
             const dx = x - c.x, dz = z - c.z, d = Math.hypot(dx, dz), m = c.r + 0.25;
             if (d < m && d > 1e-4) { x = c.x + dx / d * m; z = c.z + dz / d * m; }
         }
@@ -1289,9 +1613,11 @@ function controls(dt) {
     fwd.normalize();
     rightV.set(-fwd.z, 0, fwd.x);
     let mx = 0, mz = 0, turn = 0;
+    swimHeld = false;
     if (inXR) {
         for (const h of hands) {
             const gp = h.src?.gamepad;
+            h.blowing = false;
             if (!gp) continue;
             const ax = gp.axes[2] || 0, ay = gp.axes[3] || 0;
             if (h.src.handedness === 'left') { mx += ax; mz += ay; } else { turn += ax; mz += ay; }
@@ -1299,9 +1625,10 @@ function controls(dt) {
             const trig = b[0]?.pressed, grip = b[1]?.pressed, bA = b[4]?.pressed, bB = b[5]?.pressed;
             h.tip.getWorldPosition(h.wp);
             h.ctl.getWorldDirection(h.dir).negate();
-            if (trig) blow(h.wp, h.dir, dt, h);
+            if (trig) { blow(h.wp, h.dir, dt, h); h.blowing = true; }
             if ((grip && !pr.grip) || (bB && !pr.bB)) magic(h.wp, h.src);
             if (bA && !pr.bA) hop();
+            if (bA) swimHeld = true;
             pr.grip = grip; pr.bB = bB; pr.bA = bA;
         }
     } else {
@@ -1313,16 +1640,18 @@ function controls(dt) {
         if (keys.ArrowDown) mz += 1;
         if (keys.ArrowLeft) turn -= 1;
         if (keys.ArrowRight) turn += 1;
-        if (mouseDown || keys.KeyE) blow(deskHand, deskDir, dt, deskBlow);
+        swimHeld = !!keys.Space;
+        deskBlowing = !!(mouseDown || keys.KeyE);
+        if (deskBlowing) blow(deskHand, deskDir, dt, deskBlow);
     }
     const dead = v => Math.abs(v) < 0.15 ? 0 : v;
     mx = clamp(dead(mx), -1, 1);
     mz = clamp(dead(mz), -1, 1);
     turn = dead(turn);
-    const SPEED = 1.6;
+    const SPEED = SPEEDS[opt.speed];
     let nx = camW.x + (fwd.x * -mz + rightV.x * mx) * SPEED * dt;
     let nz = camW.z + (fwd.z * -mz + rightV.z * mx) * SPEED * dt;
-    [nx, nz] = resolve(nx, nz);
+    [nx, nz] = resolve(nx, nz, footY);
     rig.position.x += nx - camW.x;
     rig.position.z += nz - camW.z;
     if (turn) {
@@ -1334,13 +1663,184 @@ function controls(dt) {
             rig.rotation.y += ang;
         } else yaw += ang;
     }
-    hopV -= 2.0 * dt;
-    hopY = Math.max(0, hopY + hopV * dt);
-    if (hopY === 0) hopV = 0;
-    rig.position.y = height(nx, nz) + hopY;
+    // hold the button to rise slowly; let go and you sink slowly
+    const ground = groundAt(nx, nz, footY);
+    if (swimHeld) vy = Math.max(vy, 0.55);
+    vy = Math.max(vy - 1.4 * dt, -0.75);
+    footY += vy * dt;
+    if (grounded && vy <= 0 && footY > ground && footY - ground < 0.35) footY = ground;
+    if (footY <= ground) { footY = ground; if (vy < 0) vy = 0; }
+    const ceil = 17.5 - EYE;
+    if (footY > ceil) { footY = ceil; vy = Math.min(vy, 0); }
+    grounded = footY - ground < 0.02 && vy <= 0;
+    rig.position.y = footY;
     if (!inXR) camera.rotation.set(pitch, yaw, 0, 'YXZ');
 }
 const deskBlow = { blowT: 0 };
+
+// ---------- copilot: a second device (the Mac) sees along and changes the options ----------
+function isCop() { return !!(window.Copilot && Copilot.role === 'copilot'); }
+const cop = {
+    view: 0, off: 0, hp: V(START.x, 1.2, START.z), hq: new THREE.Quaternion(), f: 0, av: null, wands: null,
+    on: [0, 0], blow: [0, 0], tips: [V(), V()], dirs: [V(), V()], bt: [{ blowT: 0 }, { blowT: 0 }],
+};
+let evOut = [];
+function r2(v) { return Math.round(v * 100) / 100; }
+function r4(v) { return Math.round(v * 10000) / 10000; }
+function evPush(e) {
+    if (window.Copilot && Copilot.role === 'pilot' && Copilot.copilots && evOut.length < 40) evOut.push(e);
+}
+const _cv = V(), _cq = new THREE.Quaternion(), _cp = V();
+
+function copState() {
+    camera.getWorldPosition(_cv);
+    camera.getWorldQuaternion(_cq);
+    const h = [r2(_cv.x), r2(_cv.y), r2(_cv.z), r4(_cq.x), r4(_cq.y), r4(_cq.z), r4(_cq.w)], hd = [];
+    hands.forEach((c, i) => {
+        if (inXR && c.src) {
+            c.ctl.getWorldPosition(_cv);
+            c.ctl.getWorldQuaternion(_cq);
+            hd.push(c.wand.visible ? 1 : 3, r2(_cv.x), r2(_cv.y), r2(_cv.z), r4(_cq.x), r4(_cq.y), r4(_cq.z), r4(_cq.w), c.blowing ? 1 : 0);
+        } else if (!inXR && playing && i === 0) {
+            hd.push(2, r2(deskHand.x), r2(deskHand.y), r2(deskHand.z), r4(deskDir.x), r4(deskDir.y), r4(deskDir.z), 0, deskBlowing ? 1 : 0);
+        } else hd.push(0, 0, 0, 0, 0, 0, 0, 1, 0);
+    });
+    const M = MER, ev = evOut;
+    evOut = [];
+    return {
+        t: r2(TIME.value), h, f: r2(feet.y), hd, o: opt, ev,
+        mm: [r2(M.pos.x), r2(M.pos.y), r2(M.pos.z), r4(M.yaw), r4(M.pitch), r4(M.k), r4(M.wave), r4(M.spin)],
+    };
+}
+
+function copApply(s) {
+    cop.off = s.t - performance.now() / 1000;
+    cop.hp.set(s.h[0], s.h[1], s.h[2]);
+    cop.hq.set(s.h[3], s.h[4], s.h[5], s.h[6]).normalize();
+    cop.f = s.f;
+    let ch = false;
+    for (const k in s.o) if (k in opt && opt[k] !== s.o[k]) { opt[k] = s.o[k]; ch = true; }
+    if (ch) applyOpt();
+    if (!cop.av) copBits();
+    for (let i = 0; i < 2; i++) {
+        const o = i * 9, on = s.hd[o];
+        cop.on[i] = on;
+        cop.blow[i] = s.hd[o + 8];
+        const w = cop.wands[i];
+        if (on === 1 || on === 3) {
+            w.position.set(s.hd[o + 1], s.hd[o + 2], s.hd[o + 3]);
+            w.quaternion.set(s.hd[o + 4], s.hd[o + 5], s.hd[o + 6], s.hd[o + 7]).normalize();
+            w.updateMatrixWorld();
+            cop.tips[i].set(0, 0, -0.25).applyMatrix4(w.matrixWorld);
+            cop.dirs[i].set(0, 0, -1).applyQuaternion(w.quaternion);
+        } else if (on === 2) {
+            cop.tips[i].set(s.hd[o + 1], s.hd[o + 2], s.hd[o + 3]);
+            cop.dirs[i].set(s.hd[o + 4], s.hd[o + 5], s.hd[o + 6]);
+        }
+        w.visible = on === 1;
+    }
+    const m = s.mm;
+    MER.pos.set(m[0], m[1], m[2]);
+    MER.yaw = m[3]; MER.pitch = m[4]; MER.k = m[5]; MER.wave = m[6]; MER.spin = m[7];
+    for (const e of s.ev) {
+        if (e[0] === 'm') { const ci = e[4]; sparkle(_cp.set(e[1], e[2], e[3]), MAGIC_COLS[ci] ?? 0xffffff, 40, 1.5, 0.03); magicSnd(); }
+        else if (e[0] === 's') shower(e[1], e[2]);
+        else if (e[0] === 'b') mermaidBubbles(_cp.set(e[1], e[2], e[3]), _cv.set(e[4], e[5], e[6]));
+    }
+}
+
+// the kid as a small diver for the outside view, and the two wands
+function copBits() {
+    const L = c => new THREE.MeshLambertMaterial({ color: c });
+    const hd = new THREE.Group();
+    hd.add(new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 12), L(0xe0b090)));
+    const mask = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.07, 0.05), new THREE.MeshLambertMaterial({ color: 0x5ad8ff, emissive: 0x0a3040 }));
+    mask.position.set(0, 0.02, -0.1);
+    hd.add(mask);
+    const sn = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.22, 6), L(0xffd23a));
+    sn.position.set(0.11, 0.08, -0.02);
+    hd.add(sn);
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.125, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), L(0x3a7bd5));
+    cap.rotation.x = 0.25;
+    hd.add(cap);
+    const bg = new THREE.CylinderGeometry(0.15, 0.13, 1, 14);
+    bg.translate(0, 0.5, 0);
+    const body = new THREE.Mesh(bg, L(0xffb13a));
+    hd.visible = body.visible = false;
+    scene.add(hd, body);
+    cop.av = { hd, body };
+    cop.wands = WAND_COLS.map(c => { const w = new THREE.Mesh(wandGeo(c), wandMat); w.visible = false; scene.add(w); return w; });
+}
+
+function copRows() {
+    return ACTIONS.map(a => [a, '']).concat(OPT.map(o => [o.label, o.vals[opt[o.k]]]));
+}
+
+function copSelect(i) {
+    if (i === 0) callMermaid();
+    else if (i === 1) { camera.getWorldPosition(_cv); shower(_cv.x, _cv.z); }
+    else if (i >= 2 && i < ACTIONS.length) goPlace(i - 2);
+    else {
+        const o = OPT[i - ACTIONS.length];
+        if (!o) return;
+        opt[o.k] = (opt[o.k] + 1) % o.vals.length;
+        applyOpt();
+        saveOpt();
+    }
+}
+
+function copRole(r) {
+    if (r === 'copilot') {
+        playing = false;
+        ui.classList.add('hidden');
+        audioInit();
+        camera.rotation.order = 'YXZ';
+        fade.a = 0; fade.dir = 0; fadeM.visible = false;
+        if (!cop.av) copBits();
+    } else {
+        ui.classList.remove('hidden');
+        if (cop.av) { cop.av.hd.visible = cop.av.body.visible = false; cop.wands.forEach(w => { w.visible = false; }); }
+        loadOpt();
+        applyOpt();
+        camera.position.set(0, EYE, 0);
+        camera.quaternion.identity();
+        rig.rotation.set(0, 0, 0);
+        rig.position.set(START.x, height(START.x, START.z), START.z);
+        footY = rig.position.y;
+        vy = 0;
+        yaw = 0;
+        pitch = 0;
+    }
+}
+
+const _hp = V();
+function copCamera(dt) {
+    rig.position.set(0, 0, 0);
+    rig.rotation.set(0, 0, 0);
+    rig.updateMatrixWorld(true);
+    const outside = cop.view === 1;
+    if (cop.av) cop.av.hd.visible = cop.av.body.visible = outside;
+    if (!outside) {
+        if (camera.position.distanceTo(cop.hp) > 6) camera.position.copy(cop.hp);
+        else camera.position.lerp(cop.hp, Math.min(1, dt * 14));
+        camera.quaternion.slerp(cop.hq, Math.min(1, dt * 10));
+    } else {
+        _cv.set(0, 0, -1).applyQuaternion(cop.hq);
+        _cv.y = 0;
+        if (_cv.lengthSq() < 1e-4) _cv.set(0, 0, -1);
+        _cv.normalize();
+        const tx = cop.hp.x - _cv.x * 3.2, tz = cop.hp.z - _cv.z * 3.2;
+        _hp.set(tx, Math.max(cop.hp.y + 1.2, height(tx, tz) + 1.2), tz);
+        if (camera.position.distanceTo(_hp) > 12) camera.position.copy(_hp);
+        else camera.position.lerp(_hp, Math.min(1, dt * 4));
+        camera.lookAt(cop.hp.x, cop.hp.y - 0.3, cop.hp.z);
+        cop.av.hd.position.copy(cop.hp);
+        cop.av.hd.quaternion.copy(cop.hq);
+        cop.av.body.position.set(cop.hp.x, cop.f, cop.hp.z);
+        cop.av.body.rotation.y = Math.atan2(-_cv.x, -_cv.z);
+        cop.av.body.scale.y = Math.max(0.3, cop.hp.y - 0.17 - cop.f);
+    }
+}
 
 // ---------- particles update ----------
 function updateParticles(dt, t, actors, handList) {
@@ -1421,20 +1921,34 @@ function updateParticles(dt, t, actors, handList) {
 
 // ---------- frame ----------
 let lastT = performance.now();
-const headP = V();
+const headP = V(), fwdFlat = V();
 renderer.setAnimationLoop(() => {
     const now = performance.now();
     const dt = Math.min((now - lastT) / 1000, 0.05);
     lastT = now;
-    TIME.value += dt;
+    if (window.Copilot) Copilot.update();
+    const copMode = isCop() && !renderer.xr.isPresenting;
+    if (copMode) {
+        TIME.value = now / 1000 + cop.off;
+        copCamera(dt);
+    } else {
+        TIME.value += dt;
+        if (playing) controls(dt);
+        else { yaw += dt * 0.06; camera.rotation.set(-0.05, yaw, 0, 'YXZ'); }
+    }
     const t = TIME.value;
-    if (playing) controls(dt);
-    else { yaw += dt * 0.06; camera.rotation.set(-0.05, yaw, 0, 'YXZ'); }
+    fadeStep(dt);
 
-    camera.getWorldPosition(headP);
-    feet.set(headP.x, height(headP.x, headP.z), headP.z);
+    if (copMode) headP.copy(cop.hp); else camera.getWorldPosition(headP);
+    feet.set(headP.x, copMode ? cop.f : rig.position.y, headP.z);
     const handList = [];
-    if (inXR) {
+    if (copMode) {
+        for (let i = 0; i < 2; i++) {
+            if (!cop.on[i]) continue;
+            handList.push({ p: cop.tips[i], src: null });
+            if (cop.blow[i]) blow(cop.tips[i], cop.dirs[i], dt, cop.bt[i]);
+        }
+    } else if (inXR) {
         for (const h of hands) if (h.src) { h.tip.getWorldPosition(h.wp); handList.push({ p: h.wp, src: h.src }); }
     } else if (playing) {
         camera.getWorldDirection(deskDir);
@@ -1445,7 +1959,15 @@ renderer.setAnimationLoop(() => {
     const actors = [headP, ...handList.map(h => h.p)];
 
     for (const a of animators) a(dt, t, feet);
-    if (playing) {
+    if (!copMode) {
+        camera.getWorldDirection(fwdFlat);
+        fwdFlat.y = 0;
+        if (fwdFlat.lengthSq() < 1e-4) fwdFlat.set(0, 0, -1);
+        fwdFlat.normalize();
+        mermaidBrain(dt, t, headP, fwdFlat);
+    }
+    poseMermaid(dt, t);
+    if (playing || copMode) {
         for (const tb of touchables) {
             if (tb.cd > 0) { tb.cd -= dt; continue; }
             let hit = null;
@@ -1472,6 +1994,7 @@ if (navigator.xr) {
 
 function startPlay() {
     audioInit();
+    applyOpt();
     playing = true;
     ui.classList.add('hidden');
 }
@@ -1498,12 +2021,15 @@ screenBtn.addEventListener('click', () => {
 });
 
 addEventListener('keydown', e => {
+    if (e.target && e.target.tagName === 'INPUT') return;
     keys[e.code] = true;
-    if (e.code === 'Space' && playing) { hop(); e.preventDefault(); }
+    if (e.code === 'KeyC' && isCop()) cop.view ^= 1;
+    if (e.code === 'Space' && playing) { if (!e.repeat) hop(); e.preventDefault(); }
     if (e.code === 'Escape' && playing && !inXR) { playing = false; ui.classList.remove('hidden'); }
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
-renderer.domElement.addEventListener('pointerdown', e => { mouseDown = true; dragged = false; lastX = e.clientX; lastY = e.clientY; });
+addEventListener('pointerdown', () => { if (isCop()) { audioInit(); applyOpt(); } });
+renderer.domElement.addEventListener('pointerdown', e => { mouseDown = true; lastX = e.clientX; lastY = e.clientY; });
 addEventListener('pointerup', () => { mouseDown = false; });
 addEventListener('pointermove', e => {
     if (!mouseDown || !playing || inXR) return;
@@ -1512,7 +2038,6 @@ addEventListener('pointermove', e => {
     lastY = e.clientY;
     yaw -= dx * 0.004;
     pitch = clamp(pitch - dy * 0.004, -1.3, 1.3);
-    dragged = true;
 });
 addEventListener('resize', () => {
     camera.aspect = innerWidth / innerHeight;
@@ -1520,5 +2045,10 @@ addEventListener('resize', () => {
     renderer.setSize(innerWidth, innerHeight);
 });
 
+if (window.Copilot) Copilot.start({ name: 'undersea', getState: copState, setState: copApply, rows: copRows, select: copSelect, role: copRole });
+
 // test hook for screenshots
-window.__cove = { rig, camera, setView(x, z, y, p) { rig.position.set(x, height(x, z), z); yaw = y; pitch = p; playing = true; ui.classList.add('hidden'); camera.position.set(0, EYE, 0); } };
+window.__cove = {
+    rig, camera, MER, cop, copSelect, opt,
+    setView(x, z, y, p) { rig.position.set(x, height(x, z), z); footY = rig.position.y; vy = 0; yaw = y; pitch = p; playing = true; ui.classList.add('hidden'); camera.position.set(0, EYE, 0); },
+};
