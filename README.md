@@ -5,6 +5,9 @@ A small under-the-sea world for small kids. You walk on the sea floor in VR (Met
 ## What is in the world
 
 - A mermaid who swims to you, waves, blows bubbles at you and spins when you touch her
+- An island: swim up to the top of the water, float, and walk out onto the beach with palm trees
+- Dolphins that swim with you and leap out of the water when you are at the top
+- Seals that swim and roll under the water, and seals that bark on the beach
 - A coral reef with sea grass, shells, rocks and bubble vents
 - A coral palace with a giant clam and a pearl
 - A sunken ship, a kelp forest and a whale far away
@@ -19,16 +22,18 @@ VR:
 - Left stick: walk
 - Right stick: turn (push forward to walk)
 - Trigger: blow bubbles from the wand
-- Grip, B or Y: sparkles
-- A or X: hop
-- Touch bubbles, jellyfish, starfish, pearls and the mermaid with the wand
+- Grip: sparkles
+- A or X: swim up (press again and again, or hold)
+- B or Y: dive down
+- Touch bubbles, jellyfish, starfish, pearls, the mermaid, the dolphins and the seals with the wand
 
 Screen:
 - WASD: walk
 - Arrow keys: turn
 - Drag the mouse: look
 - Hold the mouse button or E: blow bubbles
-- Space: hop
+- Space: swim up (press or hold)
+- Q or Shift: dive down
 - Esc: menu
 
 ## Copilot mode
@@ -42,7 +47,7 @@ A second device (for example the Mac) sees what the kid sees and controls the ga
 You can also type the 6-digit code of the Quest on the Mac and push JOIN.
 
 On the Mac:
-- Keys 1 to 9 or the panel buttons: call the mermaid, bubble shower, go to the start, the palace, the ship or the kelp forest, and the options (mermaid follows you or swims free, walk speed, sound)
+- Keys 1 to 9 or the panel buttons: call the mermaid, bubble shower, go to the start, the palace, the ship, the kelp forest or the island, and the options (mermaid follows you or swims free, walk speed). SOUND is line 10: use its panel button.
 - C: change between the view of the kid and the outside view
 - H: hide the panel
 

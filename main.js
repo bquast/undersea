@@ -25,6 +25,19 @@ const SHIP = { x: 30, z: 16 };
 const KELP = { x: -28, z: 4 };
 const WORLD_R = 54;
 const PLATEAU = 1.3;
+const WATER = 22;
+const ISLAND = { x: -30, z: -32 };
+const shore = a => 1 + 0.12 * Math.sin(a * 5 + 1) + 0.06 * Math.sin(a * 11 + 2);
+
+// the island: a rock that comes up from the sea floor, with a beach above the water
+function islandH(x, z) {
+    const dx = x - ISLAND.x, dz = z - ISLAND.z, d = Math.hypot(dx, dz);
+    if (d > 22) return -99;
+    const dd = d / shore(Math.atan2(dz, dx));
+    if (dd < 5) return WATER + 1.4 - dd * dd * 0.02;
+    if (dd < 8.5) return WATER + 0.9 - (dd - 5) / 3.5 * 1.4;
+    return (WATER - 0.5) * (1 - smooth(8.5, 18, dd)) + 0.3 * Math.sin(x * 1.3 + z * 0.7) * smooth(8.5, 10, dd) * (1 - smooth(14, 18, dd));
+}
 
 function terrainH(x, z) {
     let h = 0.55 * Math.sin(x * 0.09 + 1.3) + 0.45 * Math.cos(z * 0.075 - 0.4)
@@ -35,7 +48,7 @@ function terrainH(x, z) {
     h += (PLATEAU - 0.06 - h) * clamp((10 - dp) / 1.4, 0, 1);
     const r = Math.hypot(x, z);
     h += Math.min(14, Math.pow(Math.max(0, r - WORLD_R + 4) / 8, 2) * 4);
-    return h;
+    return Math.max(h, islandH(x, z));
 }
 
 // walk height: terrain, or the palace platform where it is higher
@@ -50,6 +63,7 @@ const zones = [
     { x: PALACE.x, z: PALACE.z, r: 11.5 },
     { x: SHIP.x, z: SHIP.z, r: 8 },
     { x: START.x, z: START.z, r: 2.5 },
+    { x: ISLAND.x, z: ISLAND.z, r: 19 },
 ];
 const free = (x, z, pad = 0) => Math.hypot(x, z) < WORLD_R - 3
     && zones.every(q => Math.hypot(x - q.x, z - q.z) > q.r + pad);
@@ -149,7 +163,7 @@ function mat(opts = {}, fx = {}) {
             f = 'uniform float uTime;\nvarying vec3 vWP;\nvarying vec3 vWN;\n' + CAUSTIC + f;
             f = f.replace('#include <opaque_fragment>', `
                 float cfade_ = 1.0 - smoothstep(6.0, 26.0, distance(vWP, cameraPosition));
-                outgoingLight += diffuseColor.rgb * caustic(vWP.xz, uTime) * ${caust.toFixed(3)} * smoothstep(0.1, 0.8, vWN.y) * cfade_;
+                outgoingLight += diffuseColor.rgb * caustic(vWP.xz, uTime) * ${caust.toFixed(3)} * smoothstep(0.1, 0.8, vWN.y) * cfade_ * (1.0 - smoothstep(${(WATER - 0.4).toFixed(2)}, ${WATER.toFixed(2)}, vWP.y));
                 #include <opaque_fragment>`);
         }
         sh.vertexShader = v;
@@ -185,35 +199,63 @@ sun.position.set(0.3, 1, 0.25);
 scene.add(sun);
 
 // ---------- water dome, surface, light rays ----------
+const ABOVE = { value: 0 };
+const SKY = 0xc7e6f5;
 const dome = new THREE.Mesh(new THREE.SphereGeometry(150, 32, 16), new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, fog: false,
+    side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { uAbove: ABOVE },
     vertexShader: `varying vec3 vD; void main() { vD = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: `varying vec3 vD;
+    fragmentShader: `uniform float uAbove; varying vec3 vD;
         void main() {
-            float y = vD.y;
-            vec3 deep = vec3(0.01, 0.10, 0.17), mid = vec3(0.055, 0.353, 0.459), top = vec3(0.45, 0.85, 0.95);
-            vec3 c = y < 0.0 ? mix(mid, deep, clamp(-y * 2.5, 0.0, 1.0)) : mix(mid, top, pow(y, 1.6));
+            vec3 d = normalize(vD);
+            float y = d.y;
+            vec3 c;
+            if (uAbove > 0.5) {
+                vec3 hz = vec3(0.78, 0.9, 0.96), zen = vec3(0.30, 0.58, 0.92);
+                float s = max(dot(d, normalize(vec3(0.3, 0.55, 0.25))), 0.0);
+                c = mix(hz, zen, pow(max(y, 0.0), 0.6)) + vec3(1.0, 0.95, 0.8) * (pow(s, 600.0) * 2.0 + pow(s, 8.0) * 0.25);
+                if (y < 0.0) c = hz;
+            } else {
+                vec3 deep = vec3(0.01, 0.10, 0.17), mid = vec3(0.055, 0.353, 0.459), top = vec3(0.45, 0.85, 0.95);
+                c = y < 0.0 ? mix(mid, deep, clamp(-y * 2.5, 0.0, 1.0)) : mix(mid, top, pow(y, 1.6));
+            }
             gl_FragColor = vec4(c, 1.0);
         }`,
 }));
 dome.renderOrder = -1;
 scene.add(dome);
 
-const surface = new THREE.Mesh(new THREE.PlaneGeometry(320, 320, 1, 1), new THREE.ShaderMaterial({
-    side: THREE.DoubleSide, depthWrite: false, fog: false, uniforms: { uTime: TIME },
+const surface = new THREE.Mesh(new THREE.PlaneGeometry(700, 700, 1, 1), new THREE.ShaderMaterial({
+    side: THREE.DoubleSide, depthWrite: false, fog: false, transparent: true,
+    uniforms: { uTime: TIME, uIsland: { value: new THREE.Vector2(ISLAND.x, ISLAND.z) } },
     vertexShader: `varying vec3 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
-    fragmentShader: `uniform float uTime; varying vec3 vW;
+    fragmentShader: `uniform float uTime; uniform vec2 uIsland; varying vec3 vW;
+        float shoreN(float a) { return 1.0 + 0.12 * sin(a * 5.0 + 1.0) + 0.06 * sin(a * 11.0 + 2.0); }
         void main() {
             vec2 p = vW.xz;
             float w = sin(p.x * 0.35 + uTime * 0.7) * sin(p.y * 0.3 - uTime * 0.5) + 0.5 * sin((p.x + p.y) * 0.22 + uTime * 0.9)
                     + 0.3 * sin(p.x * 0.9 - p.y * 0.7 + uTime * 1.3);
-            vec3 c = mix(vec3(0.30, 0.72, 0.85), vec3(0.85, 1.0, 1.0), smoothstep(0.5, 1.5, w + 0.5));
-            float fade = exp(-distance(vW, cameraPosition) * 0.013);
-            gl_FragColor = vec4(mix(vec3(0.055, 0.353, 0.459), c, fade), 1.0);
+            float d = distance(vW, cameraPosition);
+            vec2 q = p - uIsland;
+            float an = atan(q.y, q.x + 1e-4);
+            float dd = length(q) / shoreN(an);
+            float foam = 1.0 - smoothstep(0.0, 0.8, abs(dd - 7.5 - 0.3 * sin(uTime * 1.3 + an * 7.0)));
+            if (cameraPosition.y > ${WATER.toFixed(1)}) {
+                vec3 c = mix(vec3(0.03, 0.30, 0.42), vec3(0.10, 0.52, 0.60), smoothstep(0.2, 1.6, w + 0.5));
+                float g = pow(max(0.0, sin(p.x * 2.3 + uTime * 1.7) * sin(p.y * 2.1 - uTime * 1.3)), 16.0);
+                c += vec3(g * 0.6 + foam * 0.75);
+                float f = 1.0 - exp(-pow(d * 0.009, 2.0));
+                c = mix(c, vec3(0.78, 0.9, 0.96), f);
+                gl_FragColor = vec4(c, mix(0.82, 1.0, max(f, foam)));
+            } else {
+                vec3 c = mix(vec3(0.30, 0.72, 0.85), vec3(0.85, 1.0, 1.0), smoothstep(0.5, 1.5, w + 0.5)) + vec3(foam * 0.25);
+                float fade = exp(-d * 0.013);
+                gl_FragColor = vec4(mix(vec3(0.055, 0.353, 0.459), c, fade), 1.0);
+            }
         }`,
 }));
 surface.rotation.x = -Math.PI / 2;
-surface.position.y = 22;
+surface.position.y = WATER;
+surface.renderOrder = 1;
 scene.add(surface);
 
 function buildRays() {
@@ -249,11 +291,13 @@ function buildRays() {
     mesh.frustumCulled = false;
     mesh.renderOrder = 2;
     scene.add(mesh);
+    rays = mesh;
 }
+let rays = null;
 
 // ---------- terrain ----------
 function buildTerrain() {
-    const g = new THREE.PlaneGeometry(200, 200, 170, 170);
+    const g = new THREE.PlaneGeometry(200, 200, 210, 210);
     g.rotateX(-Math.PI / 2);
     const p = g.attributes.position;
     const col = [];
@@ -265,6 +309,14 @@ function buildTerrain() {
         const rock = smooth(WORLD_R - 3, WORLD_R + 5, Math.hypot(x, z));
         let r = 0.98 - 0.07 * n - 0.05 * n2, gg = 0.82 - 0.07 * n - 0.03 * n2, b = 0.60 - 0.05 * n;
         r += (0.45 - r) * rock; gg += (0.42 - gg) * rock; b += (0.50 - b) * rock;
+        const ih = islandH(x, z);
+        if (ih > -50) {
+            const isl = clamp(ih / 3, 0, 1), k = 0.85 + 0.15 * Math.sin(ih * 2.7 + x * 0.3);
+            let ir = 0.52 * k, ig = 0.46 * k, ib = 0.42 * k;
+            const s2 = smooth(WATER - 0.8, WATER + 0.2, ih);
+            ir += (0.97 - ir) * s2; ig += (0.9 - ig) * s2; ib += (0.72 - ib) * s2;
+            r += (ir - r) * isl; gg += (ig - gg) * isl; b += (ib - b) * isl;
+        }
         tmpC.setRGB(r, gg, b, THREE.SRGBColorSpace);
         col.push(tmpC.r, tmpC.g, tmpC.b);
     }
@@ -479,7 +531,7 @@ function buildKelp() {
     for (let i = 0; i < 40; i++) {
         const a = rr(0, 6.28), r = rr(WORLD_R - 9, WORLD_R - 4);
         const x = Math.cos(a) * r, z = Math.sin(a) * r;
-        if (Math.hypot(x - PALACE.x, z - PALACE.z) < 12) continue;
+        if (Math.hypot(x - PALACE.x, z - PALACE.z) < 12 || Math.hypot(x - ISLAND.x, z - ISLAND.z) < 18) continue;
         items.push({ p: [x, height(x, z) - 0.05, z], r: [0, rr(0, 6.28), 0], s: [1, rr(0.7, 1.4), 1], c: 0xffffff });
     }
     instanced(geo, mat({ vertexColors: true, side: THREE.DoubleSide }, { sway: 0.018 }), items);
@@ -681,7 +733,7 @@ function coinBurst(pos, n) {
 }
 
 // ---------- audio ----------
-let AC = null, master = null;
+let AC = null, master = null, ambLP = null, ambG = null, NOISE = null;
 function audioInit() {
     if (AC) { AC.resume(); return; }
     AC = new (window.AudioContext || window.webkitAudioContext)();
@@ -699,6 +751,11 @@ function audioInit() {
     lp.frequency.value = 380;
     const g = AC.createGain();
     g.gain.value = 0.35;
+    ambLP = lp;
+    ambG = g;
+    NOISE = AC.createBuffer(1, AC.sampleRate, AC.sampleRate);
+    const nd = NOISE.getChannelData(0);
+    for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
     const lfo = AC.createOscillator(), lg = AC.createGain();
     lfo.frequency.value = 0.08;
     lg.gain.value = 0.12;
@@ -709,6 +766,76 @@ function audioInit() {
     lp.connect(g);
     g.connect(master);
     src.start();
+}
+
+// under the water: low and soft; above the water: brighter, like waves
+function setAmbient(above) {
+    if (!AC) return;
+    ambLP.frequency.setTargetAtTime(above ? 1400 : 380, AC.currentTime, 0.3);
+    ambG.gain.setTargetAtTime(above ? 0.22 : 0.35, AC.currentTime, 0.3);
+}
+
+function noiseHit(dur, f, q, vol, when = 0) {
+    if (!AC) return;
+    const t0 = AC.currentTime + when;
+    const n = AC.createBufferSource(), bp = AC.createBiquadFilter(), g = AC.createGain();
+    n.buffer = NOISE;
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(f, t0);
+    bp.frequency.exponentialRampToValueAtTime(f * 0.4, t0 + dur);
+    bp.Q.value = q;
+    g.gain.setValueAtTime(vol, t0);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    n.connect(bp);
+    bp.connect(g);
+    g.connect(master);
+    n.start(t0);
+    n.stop(t0 + dur + 0.05);
+}
+const splashSnd = (v = 1) => { noiseHit(0.6, 1400, 0.8, 0.35 * v); noiseHit(0.3, 3200, 1, 0.15 * v, 0.05); };
+
+function whistle(vol = 0.07) {
+    if (!AC) return;
+    const t0 = AC.currentTime;
+    const o = AC.createOscillator(), g = AC.createGain(), vib = AC.createOscillator(), vg = AC.createGain();
+    o.frequency.setValueAtTime(1400, t0);
+    o.frequency.exponentialRampToValueAtTime(2600, t0 + 0.25);
+    o.frequency.exponentialRampToValueAtTime(1700, t0 + 0.55);
+    vib.frequency.value = 14;
+    vg.gain.value = 60;
+    vib.connect(vg);
+    vg.connect(o.frequency);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(vol, t0 + 0.04);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.6);
+    o.connect(g);
+    g.connect(master);
+    o.start(t0);
+    vib.start(t0);
+    o.stop(t0 + 0.65);
+    vib.stop(t0 + 0.65);
+    for (let i = 0; i < 5; i++) tone(2500 + Math.random() * 800, 0.02, vol * 0.6, 'square', 0.65 + i * 0.05);
+}
+
+function bark(vol = 0.12) {
+    if (!AC) return;
+    for (let k = 0; k < 2; k++) {
+        const t0 = AC.currentTime + k * 0.26;
+        const o = AC.createOscillator(), lp = AC.createBiquadFilter(), g = AC.createGain();
+        o.type = 'sawtooth';
+        o.frequency.setValueAtTime(380, t0);
+        o.frequency.exponentialRampToValueAtTime(220, t0 + 0.16);
+        lp.type = 'lowpass';
+        lp.frequency.value = 900;
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.exponentialRampToValueAtTime(vol, t0 + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.18);
+        o.connect(lp);
+        lp.connect(g);
+        g.connect(master);
+        o.start(t0);
+        o.stop(t0 + 0.2);
+    }
 }
 
 function tone(f, dur, vol = 0.2, type = 'sine', when = 0, slideTo = 0) {
@@ -974,6 +1101,7 @@ function updateSchools(dt, t, actors) {
             f.p.addScaledVector(f.v, dt);
             const gy = height(f.p.x, f.p.z) + 0.3;
             if (f.p.y < gy) f.p.y = gy;
+            if (f.p.y > WATER - 0.6) f.p.y = WATER - 0.6;
             dummy.position.copy(f.p);
             dummy.lookAt(look.copy(f.p).add(f.v));
             dummy.scale.setScalar(s.scale * f.sp);
@@ -1050,8 +1178,8 @@ function buildWhale() {
     scene.add(g);
     let songT = 8;
     animators.push((dt, t, feet) => {
-        const R = 44, a = t * 0.022 + 2.0;
-        g.position.set(Math.cos(a) * R, 13 + Math.sin(t * 0.1) * 2, Math.sin(a) * R);
+        const R = 30, a = t * 0.03 + 2.0;
+        g.position.set(Math.cos(a) * R, 15 + Math.sin(t * 0.1) * 2, Math.sin(a) * R);
         look.set(Math.cos(a + 0.02) * R, g.position.y, Math.sin(a + 0.02) * R);
         g.lookAt(look);
         tail.rotation.x = Math.sin(t * 0.7) * 0.28;
@@ -1103,6 +1231,7 @@ function buildJellies() {
             g.position.y += (Math.max(0, pulse) * 0.18 - 0.08 + st.boost * 1.2) * dt;
             if (g.position.y > gy + 6) g.position.y = gy + 6;
             if (g.position.y < gy + 1.2) g.position.y += dt * 0.4;
+            if (g.position.y > WATER - 1) g.position.y = WATER - 1;
             g.position.x = x + Math.sin(t * 0.07 + ph) * 2;
             g.position.z = z + Math.cos(t * 0.05 + ph) * 2;
         });
@@ -1324,7 +1453,13 @@ function mermaidBrain(dt, t, head, fwdFlat) {
         if (M.pos.distanceTo(mt) < 2.5) M.wp = (M.wp + 1 + Math.floor(rnd() * 2)) % MER_WPS.length;
     } else {
         mt.copy(head).addScaledVector(fwdFlat, 1.6);
-        mt.y = Math.max(head.y - 0.15, height(mt.x, mt.z) + 1.1);
+        if (height(mt.x, mt.z) > WATER - 1.5) {
+            // the kid is on the island: wait in the water next to the beach
+            const ix = mt.x - ISLAND.x, iz = mt.z - ISLAND.z, k = 10.5 * shore(Math.atan2(iz, ix)) / Math.max(0.01, Math.hypot(ix, iz));
+            mt.x = ISLAND.x + ix * k;
+            mt.z = ISLAND.z + iz * k;
+        }
+        mt.y = Math.min(WATER - 0.35, Math.max(head.y - 0.15, height(mt.x, mt.z) + 1.1));
         const d = M.pos.distanceTo(mt);
         if (M.state === 'come') {
             speed = 2.6;
@@ -1353,6 +1488,7 @@ function mermaidBrain(dt, t, head, fwdFlat) {
     M.k += (clamp((v - 0.35) / 1.0, 0, 1) - M.k) * Math.min(1, dt * 2);
     M.pos.y = Math.max(M.pos.y, height(M.pos.x, M.pos.z) + 0.6 + 0.5 * (1 - M.k));
     if (M.state === 'hover') M.pos.y += Math.cos(t * 1.4) * 0.07 * dt;
+    if (height(M.pos.x, M.pos.z) < WATER - 1.5) M.pos.y = Math.min(M.pos.y, WATER - 0.3);
     const faceYaw = Math.atan2(head.x - M.pos.x, head.z - M.pos.z);
     const moveYaw = hor > 0.05 ? Math.atan2(M.vel.x, M.vel.z) : faceYaw;
     M.yaw = angLerp(M.yaw, M.k > 0.4 ? moveYaw : faceYaw, Math.min(1, dt * 3));
@@ -1411,6 +1547,286 @@ function poseMermaid(dt, t) {
     }
 }
 
+// ---------- the island: palms, rocks, clouds ----------
+function islandPoint(a, dd) {
+    const r = dd * shore(a);
+    const x = ISLAND.x + Math.cos(a) * r, z = ISLAND.z + Math.sin(a) * r;
+    return [x, height(x, z), z];
+}
+
+function buildIsland() {
+    // palms: a bent trunk and drooping leaves
+    for (const [a, dd, lean] of [[3.0, 2.2, 0.0], [3.9, 3.2, 1.2], [2.2, 3.6, -0.9]]) {
+        const [x, y, z] = islandPoint(a, dd);
+        const parts = [];
+        let px = 0, py = 0, pz = 0;
+        const segs = 9, len = 0.55;
+        for (let i = 0; i < segs; i++) {
+            const tilt = 0.04 * i;
+            const c = new THREE.CylinderGeometry(0.11 - i * 0.006, 0.13 - i * 0.006, len, 8);
+            c.rotateZ(-tilt);
+            c.translate(px + Math.sin(tilt) * len / 2, py + len / 2, pz);
+            parts.push([c, (vx, vy) => { const k = 0.8 + 0.2 * Math.sin(vy * 18); return [0.55 * k, 0.42 * k, 0.28 * k]; }]);
+            px += Math.sin(tilt) * len;
+            py += Math.cos(tilt) * len;
+        }
+        for (let k = 0; k < 8; k++) {
+            const ang = k / 8 * Math.PI * 2;
+            const leaf = new THREE.PlaneGeometry(0.45, 2.2, 1, 8);
+            const lp = leaf.attributes.position;
+            for (let i = 0; i < lp.count; i++) {
+                const t = (lp.getY(i) + 1.1) / 2.2;
+                lp.setX(i, lp.getX(i) * (1 - t * 0.8));
+                lp.setZ(i, -t * t * 1.2);
+                lp.setY(i, t * 2.0);
+            }
+            leaf.rotateX(-1.1);
+            leaf.rotateY(ang);
+            leaf.translate(px, py, pz);
+            parts.push([leaf, (vx, vy) => [0.25, 0.55 + 0.1 * Math.sin(vx * 5), 0.2]]);
+        }
+        for (let k = 0; k < 3; k++) parts.push([xf(new THREE.SphereGeometry(0.1, 8, 6), [px + Math.cos(k * 2.1) * 0.15, py - 0.12, pz + Math.sin(k * 2.1) * 0.15]), 0x5a3a1a]);
+        const m = new THREE.Mesh(merge(parts), mat({ vertexColors: true, side: THREE.DoubleSide }));
+        m.position.set(x, y - 0.1, z);
+        m.rotation.y = lean;
+        scene.add(m);
+        colliders.push({ x, z, r: 0.3, top: y + 5, land: false });
+    }
+    // rocks on the beach; the seals like the flat ones
+    const items = [];
+    for (const [a, dd, s] of [[1.0, 6.4, 1.1], [0.3, 6.8, 0.8], [1.7, 6.6, 0.9], [4.4, 6.5, 1.2], [5.4, 6.2, 0.7]]) {
+        const [x, y, z] = islandPoint(a, dd);
+        const sy = s * 0.55, by = y - s * 0.15;
+        items.push({ p: [x, by, z], r: [0, a, 0], s: [s * 1.2, sy, s], c: 0x8a8070 });
+        colliders.push({ x, z, r: s * 1.0, top: by + sy * 1.05, land: true });
+    }
+    instanced(rockGeo(), mat({}, { caust: 0.3 }), items);
+    // clouds, only seen from above the water
+    const cparts = [];
+    for (let i = 0; i < 9; i++) {
+        const a = rr(0, 6.28), r = rr(90, 140), cx = Math.cos(a) * r, cz = Math.sin(a) * r, cy = rr(55, 80);
+        for (let k = 0; k < 6; k++) cparts.push([xf(new THREE.SphereGeometry(rr(5, 9), 12, 8), [cx + rr(-10, 10), cy + rr(-1.5, 2), cz + rr(-6, 6)], [0, 0, 0], [1.4, 0.5, 1]), 0xffffff]);
+    }
+    scene.add(new THREE.Mesh(merge(cparts), new THREE.MeshBasicMaterial({ vertexColors: true, fog: false })));
+}
+
+// ---------- dolphins and seals ----------
+function dolphinParts() {
+    const body = new THREE.SphereGeometry(1, 26, 16);
+    const bp = body.attributes.position;
+    for (let i = 0; i < bp.count; i++) {
+        const z = bp.getZ(i), k = z < 0 ? 1 + z * 0.55 : 1 - z * z * 0.15;
+        bp.setX(i, bp.getX(i) * 0.3 * k);
+        bp.setY(i, bp.getY(i) * 0.33 * k);
+    }
+    body.computeVertexNormals();
+    const skin = (x, y, z) => y > -0.06 + 0.06 * z ? [0.42, 0.52, 0.64] : [0.88, 0.9, 0.93];
+    const g = merge([
+        [body, skin],
+        [xf(new THREE.SphereGeometry(0.21, 16, 12), [0, 0.05, 0.72]), skin],
+        [xf(new THREE.CapsuleGeometry(0.065, 0.22, 4, 10), [0, -0.04, 1.02], [Math.PI / 2, 0, 0]), (x, y) => y > -0.05 ? [0.42, 0.52, 0.64] : [0.85, 0.87, 0.9]],
+        [xf(new THREE.ConeGeometry(0.16, 0.42, 4), [0, 0.37, -0.12], [-0.6, 0, 0], [0.15, 1, 1]), 0x5a6a7c],
+        [xf(new THREE.BoxGeometry(0.42, 0.03, 0.15), [-0.32, -0.15, 0.32], [0, 0.45, -0.5]), 0x5a6a7c],
+        [xf(new THREE.BoxGeometry(0.42, 0.03, 0.15), [0.32, -0.15, 0.32], [0, -0.45, 0.5]), 0x5a6a7c],
+        [xf(new THREE.SphereGeometry(0.035, 8, 6), [-0.19, 0.07, 0.8]), 0x111111],
+        [xf(new THREE.SphereGeometry(0.035, 8, 6), [0.19, 0.07, 0.8]), 0x111111],
+    ]);
+    const lobe = s => {
+        const sh = new THREE.Shape();
+        sh.moveTo(0, 0);
+        sh.bezierCurveTo(s * 0.15, 0.05, s * 0.4, 0.15, s * 0.46, 0.32);
+        sh.bezierCurveTo(s * 0.26, 0.24, s * 0.1, 0.26, 0, 0.2);
+        const geo = new THREE.ShapeGeometry(sh, 8);
+        geo.rotateX(-Math.PI / 2);
+        geo.translate(0, 0, -0.45);
+        return geo;
+    };
+    const cone = new THREE.ConeGeometry(0.14, 0.5, 10);
+    cone.rotateX(-Math.PI / 2);
+    cone.translate(0, 0, -0.25);
+    const tail = merge([[cone, 0x4a5a6c], [lobe(1), 0x4a5a6c], [lobe(-1), 0x4a5a6c]]);
+    return { g, tail };
+}
+
+function sealParts() {
+    const pts = [];
+    for (let i = 0; i <= 16; i++) {
+        const t = i / 16;
+        pts.push(new THREE.Vector2(0.02 + 0.33 * Math.pow(Math.sin(Math.PI * Math.pow(t, 0.75)), 0.9), -0.75 + t * 1.3));
+    }
+    const body = new THREE.LatheGeometry(pts, 18);
+    body.rotateX(Math.PI / 2);
+    body.scale(1, 0.82, 1);
+    const fur = (x, y, z) => {
+        const sp = Math.sin(x * 23 + z * 7) * Math.sin(z * 19 - x * 5) > 0.55 ? 0.8 : 1;
+        return y < -0.12 ? [0.86, 0.82, 0.76] : [0.68 * sp, 0.64 * sp, 0.6 * sp];
+    };
+    const g = merge([
+        [body, fur],
+        [xf(new THREE.BoxGeometry(0.3, 0.03, 0.14), [-0.28, -0.2, 0.25], [0, 0.4, -0.35]), 0x4a443e],
+        [xf(new THREE.BoxGeometry(0.3, 0.03, 0.14), [0.28, -0.2, 0.25], [0, -0.4, 0.35]), 0x4a443e],
+    ]);
+    const head = merge([
+        [xf(new THREE.SphereGeometry(0.2, 16, 12), [0, 0.02, 0.15]), fur],
+        [xf(new THREE.SphereGeometry(0.11, 12, 8), [0, -0.03, 0.32], [0, 0, 0], [1, 0.8, 1]), (x, y, z) => [0.82, 0.78, 0.72]],
+        [xf(new THREE.SphereGeometry(0.03, 8, 6), [0, 0.0, 0.42]), 0x111111],
+        [xf(new THREE.SphereGeometry(0.042, 10, 8), [-0.09, 0.08, 0.3]), 0x111111],
+        [xf(new THREE.SphereGeometry(0.042, 10, 8), [0.09, 0.08, 0.3]), 0x111111],
+        [xf(new THREE.SphereGeometry(0.011, 6, 4), [-0.085, 0.095, 0.338]), 0xffffff],
+        [xf(new THREE.SphereGeometry(0.011, 6, 4), [0.095, 0.095, 0.338]), 0xffffff],
+    ]);
+    const rear = merge([
+        [xf(new THREE.BoxGeometry(0.16, 0.03, 0.3), [-0.1, 0, -0.15], [0, -0.35, 0]), 0x4a443e],
+        [xf(new THREE.BoxGeometry(0.16, 0.03, 0.3), [0.1, 0, -0.15], [0, 0.35, 0]), 0x4a443e],
+    ]);
+    return { g, head, rear };
+}
+
+function makeSeal(geo, m) {
+    const g = new THREE.Group();
+    g.add(new THREE.Mesh(geo.g, m));
+    const head = new THREE.Group();
+    head.position.set(0, 0.06, 0.52);
+    head.add(new THREE.Mesh(geo.head, m));
+    g.add(head);
+    const rear = new THREE.Group();
+    rear.position.set(0, -0.02, -0.72);
+    rear.add(new THREE.Mesh(geo.rear, m));
+    g.add(rear);
+    scene.add(g);
+    return { g, head, rear };
+}
+
+const swimmers = [];
+function splash(x, z, v) {
+    _sp.set(x, WATER + 0.1, z);
+    sparkle(_sp, 0xffffff, 26, 2.2, 0.035);
+    for (let k = 0; k < 8; k++) emitBubble(x + rr(-0.4, 0.4), WATER - rr(0.2, 0.8), z + rr(-0.4, 0.4), 0, rr(0.2, 0.5), 0, rr(0.03, 0.08), 3, false);
+    splashSnd(v);
+}
+const _sp = V();
+
+function buildSwimmers() {
+    const dp = dolphinParts();
+    const dm = mat({ vertexColors: true, side: THREE.DoubleSide });
+    for (let i = 0; i < 4; i++) {
+        const g = new THREE.Group();
+        g.add(new THREE.Mesh(dp.g, dm));
+        const tail = new THREE.Group();
+        tail.position.z = -0.92;
+        tail.add(new THREE.Mesh(dp.tail, dm));
+        g.add(tail);
+        g.scale.setScalar(i === 3 ? 0.65 : rr(0.95, 1.1));
+        scene.add(g);
+        swimmers.push({
+            kind: 'dolphin', g, tail, home: { x: 10, z: -5, R: 18, y: 9 }, speed: 4.2, engage: 38,
+            dR: (i - 1.5) * 0.9, da: i * 0.22, dy: (i % 2) * 0.6 - 0.3, ph: i * 0.23,
+        });
+    }
+    const sp = sealParts();
+    const sm = mat({ vertexColors: true });
+    for (let i = 0; i < 2; i++) {
+        const s = makeSeal(sp, sm);
+        swimmers.push({
+            kind: 'seal', g: s.g, tail: s.rear, head: s.head, home: { x: -10, z: -14, R: 7, y: 5 }, speed: 2.4, engage: 20,
+            dR: i * 1.2, da: i * 1.6, dy: i * 0.7, ph: i * 0.5,
+        });
+    }
+    for (const s of swimmers) {
+        s.cx = s.home.x; s.cz = s.home.z; s.R = s.home.R; s.by = s.home.y;
+        s.a = rr(0, 6.28); s.dir = s.kind === 'seal' ? -1 : 1; s.leapK = 0; s.rollT = 0;
+        s.prev = s.g.position.clone(); s.py = s.home.y; s.tp = V(); s.tq = new THREE.Quaternion(); s.has = false;
+        touchables.push({
+            p: s.g.position, r: s.kind === 'dolphin' ? 0.8 : 0.6, head: s.kind === 'dolphin' ? 1.1 : 0.8, cd: 0,
+            act() {
+                if (!isCop()) s.rollT = 1;
+                sparkle(s.g.position, s.kind === 'dolphin' ? 0x9ee8ff : 0xffe0b0, 30, 1.4, 0.03);
+                if (s.kind === 'dolphin') whistle(); else bark();
+            },
+        });
+    }
+    // seals that lie on the beach
+    const beach = [[0.55, 5.6], [1.0, 6.4], [1.45, 5.4]];
+    beach.forEach(([a, dd], i) => {
+        const s = makeSeal(sp, sm);
+        const [x, , z] = islandPoint(a, dd);
+        const gy = groundAt(x, z, 99);
+        s.g.position.set(x, gy + 0.2, z);
+        s.g.rotation.y = Math.atan2(Math.cos(a), Math.sin(a)) + rr(-0.4, 0.4);
+        const st = { barkT: rr(3, 8), clap: 0, ph: rr(0, 6) };
+        touchables.push({
+            p: s.g.position, r: 0.7, feet: 1.0, head: 1.2, cd: 0,
+            act() { st.clap = 1.2; bark(); sparkle(s.g.position, 0xffe0b0, 24, 1.2, 0.03); },
+        });
+        animators.push((dt, t, feet) => {
+            const near = Math.hypot(feet.x - x, feet.z - z) < 14 && feet.y > WATER - 3;
+            st.barkT -= dt;
+            if (near && st.barkT <= 0) { st.barkT = rr(4, 9); st.clap = 0.6; bark(0.08); }
+            st.clap = Math.max(0, st.clap - dt);
+            s.head.rotation.x = -0.45 - 0.15 * Math.sin(t * 0.8 + st.ph) - (st.clap > 0 ? 0.25 * Math.abs(Math.sin(t * 14)) : 0);
+            s.head.rotation.y = 0.3 * Math.sin(t * 0.4 + st.ph);
+            s.rear.rotation.x = -0.4 + 0.15 * Math.sin(t * 1.1 + st.ph);
+        });
+    });
+}
+
+const _dv = V(), _look = V();
+function updateSwimmers(dt, t, head, copMode) {
+    const atTop = head.y > WATER - 1.5;
+    for (const s of swimmers) {
+        if (copMode) {
+            if (s.has) {
+                s.g.position.lerp(s.tp, Math.min(1, dt * 12));
+                s.g.quaternion.slerp(s.tq, Math.min(1, dt * 12));
+            }
+        } else {
+            const dist = Math.hypot(head.x - s.cx, head.z - s.cz);
+            const near = dist < s.engage && (s.kind === 'dolphin' || head.y < WATER - 1);
+            let tx = s.home.x, tz = s.home.z, tR = s.home.R, ty = s.home.y, leap = 0;
+            if (near) {
+                tx = head.x; tz = head.z;
+                if (s.kind === 'dolphin') {
+                    tR = atTop ? 6 : 5;
+                    ty = atTop ? WATER - 0.9 : clamp(head.y + 1.5, 3, WATER - 3);
+                    leap = atTop ? 1 : 0;
+                } else { tR = 3.5; ty = clamp(head.y, 2, WATER - 1.5); }
+                // keep the circle out of the island, the palace and the edge of the world
+                for (const [ox, oz, rr0] of [[ISLAND.x, ISLAND.z, 12.5], [PALACE.x, PALACE.z, 12]]) {
+                    const ix = tx - ox, iz = tz - oz, id = Math.hypot(ix, iz), need = rr0 + tR;
+                    if (id < need) { const k = need / Math.max(id, 0.01); tx = ox + ix * k; tz = oz + iz * k; }
+                }
+                const r0 = Math.hypot(tx, tz), lim = WORLD_R - 6 - tR;
+                if (r0 > lim) { tx *= lim / r0; tz *= lim / r0; }
+            }
+            const kk = Math.min(1, dt * 0.5);
+            s.cx += (tx - s.cx) * kk; s.cz += (tz - s.cz) * kk;
+            s.R += (tR - s.R) * kk; s.by += (ty - s.by) * kk;
+            s.leapK += (leap - s.leapK) * Math.min(1, dt * 0.7);
+            const R = Math.max(2, s.R + s.dR);
+            s.a += s.dir * s.speed / R * dt;
+            const x = s.cx + Math.cos(s.a + s.da) * R, z = s.cz + Math.sin(s.a + s.da) * R;
+            const P = 5.5, u = ((t / P + s.ph) % 1 + 1) % 1;
+            const jump = u < 0.28 ? Math.sin(u / 0.28 * Math.PI) * 2.2 : -Math.sin((u - 0.28) / 0.72 * Math.PI) * 1.2;
+            const porp = Math.sin(t * 0.8 + s.ph * 6) * (s.kind === 'dolphin' ? 0.8 : 0.4);
+            let y = s.by + s.dy * (1 - s.leapK) + s.leapK * jump + (1 - s.leapK) * porp;
+            y = Math.max(y, height(x, z) + 1.2);
+            if (s.leapK < 0.5) y = Math.min(y, WATER - 0.8);
+            s.prev.copy(s.g.position);
+            s.g.position.set(x, y, z);
+            _dv.subVectors(s.g.position, s.prev);
+            if (_dv.lengthSq() > 1e-6) s.g.lookAt(_look.copy(s.g.position).add(_dv));
+            if (s.rollT > 0) { s.rollT = Math.max(0, s.rollT - dt * 0.8); s.g.rotateZ((1 - s.rollT) * Math.PI * 2); }
+            else if (s.kind === 'seal') s.g.rotateZ(Math.sin(t * 0.5 + s.ph * 4) * 0.8);
+            if (s.kind === 'dolphin' && s.leapK > 0.5 && s.py < WATER && y >= WATER && rnd() < 0.35 && Math.hypot(x - head.x, z - head.z) < 15) whistle(0.05);
+        }
+        const y = s.g.position.y;
+        if ((s.py < WATER) !== (y < WATER)) splash(s.g.position.x, s.g.position.z, clamp(1 - Math.hypot(s.g.position.x - head.x, s.g.position.z - head.z) / 40, 0.1, 1));
+        s.py = y;
+        if (s.kind === 'dolphin') s.tail.rotation.x = Math.sin(t * 7 + s.ph * 9) * 0.3;
+        else { s.tail.rotation.y = Math.sin(t * 5 + s.ph * 9) * 0.45; s.head.rotation.x = Math.sin(t * 0.9) * 0.15; }
+    }
+}
+
 // ---------- build world ----------
 buildTerrain();
 buildRays();
@@ -1428,7 +1844,7 @@ buildChest(KELP.x + 1, KELP.z - 2, 0.8);
 buildChest(9, -49, 3.4);
 buildClam(PALACE.x, PALACE.z + 3.6, 1.3, 0);
 buildClam(-2.8, 6, 0.6, 0.8);
-buildClam(-18, -24, 0.8, 0.3);
+buildClam(-14, -20, 0.8, 0.3);
 makeSchool('orange', 10, START.x, START.z - 1, 4, 1.1, 0.6, 1.0, 0.22);
 makeSchool('blue', 14, 8, -10, 7, 2.0, 1.2, 1.6, 0.3);
 makeSchool('yellow', 12, PALACE.x, PALACE.z, 12, 3.0, 1.0, 1.6, 0.32);
@@ -1443,6 +1859,8 @@ buildJellies();
 buildCrabs();
 buildVents();
 buildMermaid();
+buildIsland();
+buildSwimmers();
 
 // ---------- options and actions (the copilot panel shows them) ----------
 const OPT = [
@@ -1452,8 +1870,10 @@ const OPT = [
 ];
 const opt = { mer: 0, speed: 1, sound: 0 };
 const SPEEDS = [1.0, 1.6, 2.4];
-const ACTIONS = ['CALL THE MERMAID', 'BUBBLE SHOWER', 'GO TO THE START', 'GO TO THE PALACE', 'GO TO THE SHIP', 'GO TO THE KELP FOREST'];
-const PLACES = [[START.x, START.z, 0, 0], [0, -25.5, 0, -36], [SHIP.x - 9, SHIP.z - 5, SHIP.x, SHIP.z], [KELP.x + 11, KELP.z - 1, KELP.x, KELP.z]];
+const ACTIONS = ['CALL THE MERMAID', 'BUBBLE SHOWER', 'GO TO THE START', 'GO TO THE PALACE', 'GO TO THE SHIP', 'GO TO THE KELP FOREST', 'GO TO THE ISLAND'];
+const ISLE_A = Math.atan2(START.z - ISLAND.z, START.x - ISLAND.x);
+const PLACES = [[START.x, START.z, 0, 0], [0, -25.5, 0, -36], [SHIP.x - 9, SHIP.z - 5, SHIP.x, SHIP.z], [KELP.x + 11, KELP.z - 1, KELP.x, KELP.z],
+    [ISLAND.x + Math.cos(ISLE_A) * 3, ISLAND.z + Math.sin(ISLE_A) * 3, START.x, START.z]];
 
 function loadOpt() {
     try {
@@ -1500,7 +1920,7 @@ function buzz(src, a = 0.4, ms = 40) {
 }
 
 let playing = false, inXR = false;
-let yaw = 0, pitch = 0, footY = height(START.x, START.z), vy = 0, grounded = true, swimHeld = false;
+let yaw = 0, pitch = 0, footY = height(START.x, START.z), vy = 0, grounded = true, swimHeld = false, diveHeld = false, floating = false;
 const keys = {};
 let mouseDown = false, lastX = 0, lastY = 0, deskBlowing = false;
 const camW = V(), fwd = V(), rightV = V(), feet = V(), deskHand = V(), deskDir = V();
@@ -1580,7 +2000,7 @@ function placeNow(x, z, lx, lz) {
         rig.position.x = x;
         rig.position.z = z;
     }
-    footY = height(x, z);
+    footY = groundAt(x, z, 99);
     vy = 0;
     grounded = true;
     rig.position.y = footY;
@@ -1614,6 +2034,7 @@ function controls(dt) {
     rightV.set(-fwd.z, 0, fwd.x);
     let mx = 0, mz = 0, turn = 0;
     swimHeld = false;
+    diveHeld = false;
     if (inXR) {
         for (const h of hands) {
             const gp = h.src?.gamepad;
@@ -1626,7 +2047,8 @@ function controls(dt) {
             h.tip.getWorldPosition(h.wp);
             h.ctl.getWorldDirection(h.dir).negate();
             if (trig) { blow(h.wp, h.dir, dt, h); h.blowing = true; }
-            if ((grip && !pr.grip) || (bB && !pr.bB)) magic(h.wp, h.src);
+            if (grip && !pr.grip) magic(h.wp, h.src);
+            if (bB) diveHeld = true;
             if (bA && !pr.bA) hop();
             if (bA) swimHeld = true;
             pr.grip = grip; pr.bB = bB; pr.bA = bA;
@@ -1641,6 +2063,7 @@ function controls(dt) {
         if (keys.ArrowLeft) turn -= 1;
         if (keys.ArrowRight) turn += 1;
         swimHeld = !!keys.Space;
+        diveHeld = !!(keys.KeyQ || keys.ShiftLeft || keys.ShiftRight);
         deskBlowing = !!(mouseDown || keys.KeyE);
         if (deskBlowing) blow(deskHand, deskDir, dt, deskBlow);
     }
@@ -1663,17 +2086,26 @@ function controls(dt) {
             rig.rotation.y += ang;
         } else yaw += ang;
     }
-    // hold the button to rise slowly; let go and you sink slowly
+    // swimming: A/X pushes up (hold to rise), B/Y dives; at the top you float with the head out of the water
     const ground = groundAt(nx, nz, footY);
-    if (swimHeld) vy = Math.max(vy, 0.55);
-    vy = Math.max(vy - 1.4 * dt, -0.75);
+    const floatY = WATER + 0.3 - (inXR ? camera.position.y : EYE);
+    floating = false;
+    if (diveHeld) vy = Math.min(vy, -1.1);
+    if (footY > floatY + 0.05) vy -= 6 * dt;
+    else if (footY > floatY - 0.7 && !diveHeld) {
+        floating = true;
+        vy += (floatY - footY) * 6 * dt;
+        vy *= 1 - Math.min(1, 2.5 * dt);
+    } else {
+        if (swimHeld) vy = Math.max(vy, 1.0);
+        vy = Math.max(vy - 1.4 * dt, diveHeld ? -1.1 : -0.75);
+    }
     footY += vy * dt;
     if (grounded && vy <= 0 && footY > ground && footY - ground < 0.35) footY = ground;
     if (footY <= ground) { footY = ground; if (vy < 0) vy = 0; }
-    const ceil = 17.5 - EYE;
-    if (footY > ceil) { footY = ceil; vy = Math.min(vy, 0); }
+    if (footY > WATER + 4) { footY = WATER + 4; vy = Math.min(vy, 0); }
     grounded = footY - ground < 0.02 && vy <= 0;
-    rig.position.y = footY;
+    rig.position.y = footY + (floating && !grounded ? Math.sin(TIME.value * 1.3) * 0.05 : 0);
     if (!inXR) camera.rotation.set(pitch, yaw, 0, 'YXZ');
 }
 const deskBlow = { blowT: 0 };
@@ -1710,6 +2142,7 @@ function copState() {
     return {
         t: r2(TIME.value), h, f: r2(feet.y), hd, o: opt, ev,
         mm: [r2(M.pos.x), r2(M.pos.y), r2(M.pos.z), r4(M.yaw), r4(M.pitch), r4(M.k), r4(M.wave), r4(M.spin)],
+        sw: swimmers.flatMap(w => [r2(w.g.position.x), r2(w.g.position.y), r2(w.g.position.z), r4(w.g.quaternion.x), r4(w.g.quaternion.y), r4(w.g.quaternion.z), r4(w.g.quaternion.w)]),
     };
 }
 
@@ -1742,6 +2175,14 @@ function copApply(s) {
     const m = s.mm;
     MER.pos.set(m[0], m[1], m[2]);
     MER.yaw = m[3]; MER.pitch = m[4]; MER.k = m[5]; MER.wave = m[6]; MER.spin = m[7];
+    if (s.sw) swimmers.forEach((w, i) => {
+        const o = i * 7;
+        if (s.sw.length < o + 7) return;
+        w.tp.set(s.sw[o], s.sw[o + 1], s.sw[o + 2]);
+        w.tq.set(s.sw[o + 3], s.sw[o + 4], s.sw[o + 5], s.sw[o + 6]).normalize();
+        if (!w.has || w.g.position.distanceTo(w.tp) > 8) { w.g.position.copy(w.tp); w.g.quaternion.copy(w.tq); w.py = w.tp.y; }
+        w.has = true;
+    });
     for (const e of s.ev) {
         if (e[0] === 'm') { const ci = e[4]; sparkle(_cp.set(e[1], e[2], e[3]), MAGIC_COLS[ci] ?? 0xffffff, 40, 1.5, 0.03); magicSnd(); }
         else if (e[0] === 's') shower(e[1], e[2]);
@@ -1856,7 +2297,7 @@ function updateParticles(dt, t, actors, handList) {
         p[j] += v[j] * dt + Math.sin(t * 4 + i) * 0.12 * dt;
         p[j + 1] += v[j + 1] * dt;
         p[j + 2] += v[j + 2] * dt + Math.cos(t * 3.3 + i) * 0.12 * dt;
-        if (p[j + 1] > 20) bub.life[i] = 0;
+        if (p[j + 1] > WATER - 0.05) bub.life[i] = 0;
         const s = bub.s[i];
         if (bub.pop[i] && t - bub.born[i] > 0.9) {
             for (const h of handList) {
@@ -1921,7 +2362,8 @@ function updateParticles(dt, t, actors, handList) {
 
 // ---------- frame ----------
 let lastT = performance.now();
-const headP = V(), fwdFlat = V();
+const headP = V(), fwdFlat = V(), _eye = V();
+let wasAbove = false;
 renderer.setAnimationLoop(() => {
     const now = performance.now();
     const dt = Math.min((now - lastT) / 1000, 0.05);
@@ -1967,6 +2409,19 @@ renderer.setAnimationLoop(() => {
         mermaidBrain(dt, t, headP, fwdFlat);
     }
     poseMermaid(dt, t);
+    updateSwimmers(dt, t, headP, copMode);
+    camera.getWorldPosition(_eye);
+    const above = _eye.y > WATER;
+    if (above !== wasAbove) {
+        wasAbove = above;
+        ABOVE.value = above ? 1 : 0;
+        if (rays) rays.visible = !above;
+        scene.fog.color.set(above ? SKY : FOG);
+        scene.fog.density = above ? 0.008 : 0.026;
+        scene.background.set(above ? SKY : FOG);
+        setAmbient(above);
+        if (playing || copMode) splash(_eye.x, _eye.z, 0.8);
+    }
     if (playing || copMode) {
         for (const tb of touchables) {
             if (tb.cd > 0) { tb.cd -= dt; continue; }
@@ -1979,7 +2434,7 @@ renderer.setAnimationLoop(() => {
     }
     updateSchools(dt, t, actors);
     updateParticles(dt, t, actors, handList);
-    dome.position.copy(headP);
+    dome.position.copy(_eye);
     renderer.render(scene, camera);
 });
 
@@ -2050,5 +2505,6 @@ if (window.Copilot) Copilot.start({ name: 'undersea', getState: copState, setSta
 // test hook for screenshots
 window.__cove = {
     rig, camera, MER, cop, copSelect, opt,
-    setView(x, z, y, p) { rig.position.set(x, height(x, z), z); footY = rig.position.y; vy = 0; yaw = y; pitch = p; playing = true; ui.classList.add('hidden'); camera.position.set(0, EYE, 0); },
+    swimmers, setFoot(y) { footY = y; vy = 0; },
+    setView(x, z, y, p) { rig.position.set(x, groundAt(x, z, 99), z); footY = rig.position.y; vy = 0; yaw = y; pitch = p; playing = true; ui.classList.add('hidden'); camera.position.set(0, EYE, 0); },
 };
